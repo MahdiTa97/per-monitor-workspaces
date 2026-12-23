@@ -21,6 +21,8 @@ It is based on [Switch workspaces on active monitor](https://github.com/micheled
 
 The shortcuts can be changed in the extension preferences (`gnome-extensions prefs per-monitor-workspaces@taala`). There you can also choose whether the active monitor is the one under the pointer or the one with the focused window, and whether workspace switching wraps around at the first and last workspace.
 
+Switching workspaces in the GNOME Overview (`Super`), including with GNOME's built-in `Ctrl+Alt+Arrow` shortcuts while the Overview is open, does not move any windows. Use the extension shortcuts outside the Overview for per-monitor workspace switching.
+
 ## Building and testing
 
 ```sh

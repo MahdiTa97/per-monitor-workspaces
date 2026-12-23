@@ -40,6 +40,24 @@ check(
     source.includes('Direction[Direction["PREVIOUS"] = -1] = "PREVIOUS"'),
     'NEXT is +1 and PREVIOUS is -1'
 );
+check(
+    source.includes('overview.visible || overview.closing || overview.visibleTarget'),
+    'overview visibility is detected'
+);
+check(
+    source.includes('if (overviewIsActive()) {\n            this.activeWorkspaceIndex = nextWorkspace;') &&
+    source.indexOf('workspace changed in overview, leaving all windows untouched') <
+        source.indexOf('this.moveToDirection(it, shift)'),
+    'workspace changes in overview update tracking without moving windows'
+);
+check(
+    source.includes('if (overviewIsActive()) {\n            maybeLog("overview is active, not switching any workspace");'),
+    'extension shortcuts are ignored while overview is active'
+);
+check(
+    source.includes('let modeType = Shell.ActionMode.NORMAL;'),
+    'extension shortcuts are only active outside overview'
+);
 
 if (failures > 0) {
     print(`${failures} failure(s)`);

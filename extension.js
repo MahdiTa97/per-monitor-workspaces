@@ -19,6 +19,10 @@ import {
 import { gettext as _ } from "gettext";
 const HOTKEY_NEXT = "switch-to-next-workspace-on-active-monitor";
 const HOTKEY_PREVIOUS = "switch-to-previous-workspace-on-active-monitor";
+function overviewIsActive() {
+    const overview = Main.overview;
+    return Boolean(overview.visible || overview.closing || overview.visibleTarget);
+}
 var Direction;
 (function (Direction) {
     Direction[Direction["PREVIOUS"] = -1] = "PREVIOUS";
@@ -84,6 +88,11 @@ class WorkSpacesService {
         }
         this.initNWorkspaces();
         const nextWorkspace = this.getActiveWorkspaceIndex();
+        if (overviewIsActive()) {
+            this.activeWorkspaceIndex = nextWorkspace;
+            maybeLog("workspace changed in overview, leaving all windows untouched");
+            return;
+        }
         const direction = nextWorkspace > this.activeWorkspaceIndex ? Direction.NEXT : Direction.PREVIOUS;
         const diff = nextWorkspace > this.activeWorkspaceIndex ? nextWorkspace - this.activeWorkspaceIndex : this.activeWorkspaceIndex - nextWorkspace;
         const shift = direction * diff;
@@ -104,6 +113,10 @@ class WorkSpacesService {
     }
     switchWorkspaceOnActiveMonitor(direction) {
         maybeLog("begin  switchActiveWorkspace");
+        if (overviewIsActive()) {
+            maybeLog("overview is active, not switching any workspace");
+            return;
+        }
         this.initNWorkspaces();
         let wrappers = this.getWindowWrappers();
         maybeLog(`  got ${wrappers.length} windows`);
@@ -322,7 +335,7 @@ export default class SwitchWorkspacesExtension extends Extension {
         maybeLog("disabled");
     }
     addKeybinding(controller) {
-        let modeType = Shell.ActionMode.ALL;
+        let modeType = Shell.ActionMode.NORMAL;
         Main.wm.addKeybinding(HOTKEY_NEXT, controller.getGSettings(), Meta.KeyBindingFlags.NONE, modeType, controller.next.bind(controller));
         Main.wm.addKeybinding(HOTKEY_PREVIOUS, controller.getGSettings(), Meta.KeyBindingFlags.NONE, modeType, controller.previous.bind(controller));
     }
