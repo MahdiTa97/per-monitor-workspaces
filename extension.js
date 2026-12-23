@@ -21,8 +21,8 @@ const HOTKEY_NEXT = "switch-to-next-workspace-on-active-monitor";
 const HOTKEY_PREVIOUS = "switch-to-previous-workspace-on-active-monitor";
 var Direction;
 (function (Direction) {
-    Direction[Direction["UP"] = -1] = "UP";
-    Direction[Direction["DOWN"] = 1] = "DOWN";
+    Direction[Direction["PREVIOUS"] = -1] = "PREVIOUS";
+    Direction[Direction["NEXT"] = 1] = "NEXT";
 })(Direction || (Direction = {}));
 const DEBUG_ACTIVE = false;
 class WindowWrapper {
@@ -84,7 +84,7 @@ class WorkSpacesService {
         }
         this.initNWorkspaces();
         const nextWorkspace = this.getActiveWorkspaceIndex();
-        const direction = nextWorkspace > this.activeWorkspaceIndex ? Direction.DOWN : Direction.UP;
+        const direction = nextWorkspace > this.activeWorkspaceIndex ? Direction.NEXT : Direction.PREVIOUS;
         const diff = nextWorkspace > this.activeWorkspaceIndex ? nextWorkspace - this.activeWorkspaceIndex : this.activeWorkspaceIndex - nextWorkspace;
         const shift = direction * diff;
         const activeMonitorIndex = this.getActiveMonitorIndex();
@@ -162,11 +162,11 @@ class Controller {
         this.workspaceService = workspaceService;
         this.gsettings = settings;
     }
-    up() {
-        this.workspaceService.switchWorkspaceOnActiveMonitor(Direction.UP);
+    previous() {
+        this.workspaceService.switchWorkspaceOnActiveMonitor(Direction.PREVIOUS);
     }
-    down() {
-        this.workspaceService.switchWorkspaceOnActiveMonitor(Direction.DOWN);
+    next() {
+        this.workspaceService.switchWorkspaceOnActiveMonitor(Direction.NEXT);
     }
     getGSettings() {
         return this.gsettings;
@@ -323,8 +323,8 @@ export default class SwitchWorkspacesExtension extends Extension {
     }
     addKeybinding(controller) {
         let modeType = Shell.ActionMode.ALL;
-        Main.wm.addKeybinding(HOTKEY_NEXT, controller.getGSettings(), Meta.KeyBindingFlags.NONE, modeType, controller.up.bind(controller));
-        Main.wm.addKeybinding(HOTKEY_PREVIOUS, controller.getGSettings(), Meta.KeyBindingFlags.NONE, modeType, controller.down.bind(controller));
+        Main.wm.addKeybinding(HOTKEY_NEXT, controller.getGSettings(), Meta.KeyBindingFlags.NONE, modeType, controller.next.bind(controller));
+        Main.wm.addKeybinding(HOTKEY_PREVIOUS, controller.getGSettings(), Meta.KeyBindingFlags.NONE, modeType, controller.previous.bind(controller));
     }
     removeKeybinding() {
         Main.wm.removeKeybinding(HOTKEY_NEXT);

@@ -13,6 +13,7 @@ schema:
 test:
 	gjs -m tests/perMonitorWorkspaceAnimation.test.mjs
 	gjs -m tests/workspaceLogic.test.mjs
+	gjs -m tests/extensionBindings.test.mjs
 
 pack: schema test
 	mkdir -p $(BUILD_DIR)

@@ -102,6 +102,15 @@ export default class PerMonitorWorkspacesPreferences extends ExtensionPreference
             if (settings.get_string('active-monitor-mode') !== mode)
                 settings.set_string('active-monitor-mode', mode);
         });
+        const monitorSettingsHandler = settings.connect('changed::active-monitor-mode', () => {
+            const index = Math.max(0, MONITOR_MODES.indexOf(settings.get_string('active-monitor-mode')));
+            if (monitorRow.selected !== index)
+                monitorRow.selected = index;
+        });
+        window.connect('close-request', () => {
+            settings.disconnect(monitorSettingsHandler);
+            return false;
+        });
         behaviorGroup.add(monitorRow);
 
         const wrapRow = new Adw.SwitchRow({
