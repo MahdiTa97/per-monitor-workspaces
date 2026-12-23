@@ -10,5 +10,15 @@
       <summary>Switch to the next workspace on the active monitor</summary>
       <description>Key combination to switch to the next workspace on the active monitor</description>
     </key>
+    <key name="active-monitor-mode" type="s">
+      <default>'pointer'</default>
+      <summary>Active monitor selection</summary>
+      <description>How the active monitor is chosen: "pointer" or "focused-window"</description>
+    </key>
+    <key name="wrap-workspaces" type="b">
+      <default>true</default>
+      <summary>Wrap around workspaces</summary>
+      <description>Whether switching past the first or last workspace wraps around</description>
+    </key>
   </schema>
 </schemalist>

@@ -1,4 +1,5 @@
 import Clutter from "gi://Clutter";
+import Gio from "gi://Gio";
 import Shell from "gi://Shell";
 import St from "gi://St";
 import Meta from "gi://Meta";
@@ -8,6 +9,13 @@ import * as PopupMenu from "resource:///org/gnome/shell/ui/popupMenu.js";
 import * as WorkspaceAnimation from "resource:///org/gnome/shell/ui/workspaceAnimation.js";
 import { Extension } from "resource:///org/gnome/shell/extensions/extension.js";
 import { patchWorkspaceAnimation, restoreWorkspaceAnimation } from "./perMonitorWorkspaceAnimation.js";
+import {
+    CONFIG_PROBLEM_SPAN_DISPLAYS,
+    CONFIG_PROBLEM_STATIC_WORKSPACES,
+    getConfigurationProblems,
+    getNextWorkspaceIndex,
+    resolveActiveMonitor,
+} from "./workspaceLogic.js";
 import { gettext as _ } from "gettext";
 const HOTKEY_NEXT = "switch-to-next-workspace-on-active-monitor";
 const HOTKEY_PREVIOUS = "switch-to-previous-workspace-on-active-monitor";
@@ -60,10 +68,12 @@ class WindowWrapper {
 }
 class WorkSpacesService {
     configurationService;
+    settings;
     activeWorkspaceIndex;
     nWorkspaces;
-    constructor(_configurationService) {
+    constructor(_configurationService, settings) {
         this.configurationService = _configurationService;
+        this.settings = settings;
         this.initNWorkspaces();
         this.activeWorkspaceIndex = this.getActiveWorkspaceIndex();
     }
@@ -77,16 +87,16 @@ class WorkSpacesService {
         const direction = nextWorkspace > this.activeWorkspaceIndex ? Direction.DOWN : Direction.UP;
         const diff = nextWorkspace > this.activeWorkspaceIndex ? nextWorkspace - this.activeWorkspaceIndex : this.activeWorkspaceIndex - nextWorkspace;
         const shift = direction * diff;
-        const focusedMonitorIndex = this.getFocusedMonitor();
+        const activeMonitorIndex = this.getActiveMonitorIndex();
         this.activeWorkspaceIndex = nextWorkspace;
         maybeLog(` workspaceChanged
             direction: ${direction}
             diff: ${diff}
-            activeMonitor: ${focusedMonitorIndex}
+            activeMonitor: ${activeMonitorIndex}
         `);
         this.getWindowWrappers()
             .filter((it) => it.isNormal())
-            .filter((it) => it.getInitialMonitorIndex() !== focusedMonitorIndex)
+            .filter((it) => it.getInitialMonitorIndex() !== activeMonitorIndex)
             .forEach((it) => {
             this.moveToDirection(it, shift);
         });
@@ -100,10 +110,10 @@ class WorkSpacesService {
         wrappers.forEach((it) => {
             maybeLog(it.toString());
         });
-        let focusedMonitorIndex = this.getFocusedMonitor();
+        let activeMonitorIndex = this.getActiveMonitorIndex();
         let windowsToMove = wrappers
             .filter((it) => it.isNormal())
-            .filter((it) => it.getInitialMonitorIndex() === focusedMonitorIndex);
+            .filter((it) => it.getInitialMonitorIndex() === activeMonitorIndex);
         maybeLog(" those windows will be moved: ");
         windowsToMove.forEach((it) => {
             maybeLog(it.toString());
@@ -113,25 +123,32 @@ class WorkSpacesService {
     getWindowWrappers() {
         return global.get_window_actors().map((x) => new WindowWrapper(x));
     }
-    getFocusedMonitor() {
-        // TODO: fix compatibility with Gnome 45 (see README.md)
-        // The missing API is being unable to override Main.activateWindow. 
-        // As far as I understand it was used as follows:
-        // - Have a window 1 on monitor 1 and a window 2 on monitor 2
-        // - Focus window 1, mouse pointer within it
-        // - Alt tab into window 2, mouse pointer remaining within windows 1
-        // - Now get_current_monitor returns monitor 1, despite the focus being within monitor 2. Before the update, activateWindow would override it.
-        let currentMonitor = global.display.get_current_monitor();
-        maybeLog(` focus is currently on monitor ${currentMonitor} `);
-        return currentMonitor;
+    getActiveMonitorIndex() {
+        const pointerMonitor = global.display.get_current_monitor();
+        const focusWindow = global.display.focus_window ?? global.display.get_focus_window?.() ?? null;
+        const focusedWindowMonitor = focusWindow ? focusWindow.get_monitor() : null;
+        const mode = this.settings.get_string('active-monitor-mode');
+        const activeMonitor = resolveActiveMonitor(mode, pointerMonitor, focusedWindowMonitor);
+        maybeLog(` active monitor is ${activeMonitor} (mode: ${mode}) `);
+        return activeMonitor;
     }
     initNWorkspaces() {
         this.nWorkspaces = global.workspace_manager.get_n_workspaces();
         maybeLog(`  workspacesService.nWorkspaces: ${this.nWorkspaces} `);
     }
     moveToDirection(windowWrapper, direction) {
-        let nextWorkspace = (this.nWorkspaces + windowWrapper.getWorkspaceIndex() + direction) % this.nWorkspaces;
-        maybeLog(`window: ${windowWrapper.getTitle()} will be moved to  workspace will be ${nextWorkspace}`);
+        const currentWorkspace = windowWrapper.getWorkspaceIndex();
+        const nextWorkspace = getNextWorkspaceIndex(
+            currentWorkspace,
+            direction,
+            this.nWorkspaces,
+            this.settings.get_boolean('wrap-workspaces')
+        );
+        if (nextWorkspace === null || nextWorkspace === currentWorkspace) {
+            maybeLog(`window: ${windowWrapper.getTitle()} stays on workspace ${currentWorkspace}`);
+            return;
+        }
+        maybeLog(`window: ${windowWrapper.getTitle()} will be moved to workspace ${nextWorkspace}`);
         windowWrapper.moveToWorkSpace(nextWorkspace);
     }
     getActiveWorkspaceIndex() {
@@ -155,26 +172,34 @@ class Controller {
         return this.gsettings;
     }
 }
-const PROBLEM_APPACTIVATE = "- Another incompatible extension is active. Please disable the other extensions and restart gnome-shell";
-const PROBLEM_STATIC_WORKSPACES = `- The option "Static Workspaces" is not active`;
-const PROBLEM_SPAN_DISPLAYS = `- The option "Workspaces span displays" is not active`;
+const PROBLEM_MESSAGES = {
+    [CONFIG_PROBLEM_STATIC_WORKSPACES]: _("- Enable \"Static Workspaces\" in Settings → Multitasking"),
+    [CONFIG_PROBLEM_SPAN_DISPLAYS]: _("- Enable \"Workspaces span displays\" in Settings → Multitasking"),
+};
 class ConfigurationService {
-    appActivateHasRightImplementation;
-    activateWindowHasRightImplementation;
     staticWorkspaces;
     spanDisplays;
     warningMenu;
+    mutterSettings;
+    mutterSettingsHandlers;
     constructor() {
-        this.appActivateHasRightImplementation = false;
-        this.activateWindowHasRightImplementation = false;
         this.staticWorkspaces = false;
         this.spanDisplays = false;
         this.warningMenu = null;
+        this.mutterSettings = new Gio.Settings({ schema_id: "org.gnome.mutter" });
+        this.mutterSettingsHandlers = [
+            this.mutterSettings.connect("changed::dynamic-workspaces", () => this.refresh()),
+            this.mutterSettings.connect("changed::workspaces-only-on-primary", () => this.refresh()),
+        ];
     }
     conditionallyEnableAutomaticSwitching() {
-        this.staticWorkspaces = !Meta.prefs_get_dynamic_workspaces();
-        this.spanDisplays = !Meta.prefs_get_workspaces_only_on_primary();
+        this.staticWorkspaces = !this.mutterSettings.get_boolean("dynamic-workspaces");
+        this.spanDisplays = !this.mutterSettings.get_boolean("workspaces-only-on-primary");
         maybeLog(this.toString());
+    }
+    refresh() {
+        this.conditionallyEnableAutomaticSwitching();
+        this.eventuallyShowWarningMenu();
     }
     automaticSwitchingIsEnabled() {
         return this.staticWorkspaces && this.spanDisplays;
@@ -212,14 +237,15 @@ class ConfigurationService {
                 throw new Error("This should not have happened. `PanelMenu.Button.menu` is not of type `PopupMenu.PopupMenu`.");
             }
             warningMenu.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
-            let warningItem = new PopupMenu.PopupMenuItem("just a placeholder text");
+            let warningItem = new PopupMenu.PopupMenuItem(this.getProblems());
+            warningItem.reactive = false;
             warningMenu.menu.addMenuItem(warningItem);
             maybeLog("adding the warning menu to the status area");
-            Main.panel.addToStatusArea("drive-menu", warningMenu);
+            Main.panel.addToStatusArea("per-monitor-workspaces", warningMenu);
             this.warningMenu = {
                 menu: warningMenu,
                 item: warningItem,
-                text: null,
+                text: this.getProblems(),
             };
         }
         let text = this.getProblems();
@@ -229,23 +255,19 @@ class ConfigurationService {
         }
     }
     getProblems() {
-        let list = [];
-        if (!(this.appActivateHasRightImplementation && this.activateWindowHasRightImplementation)) {
-            list.push(PROBLEM_APPACTIVATE);
-        }
-        if (!this.staticWorkspaces) {
-            list.push(PROBLEM_STATIC_WORKSPACES);
-        }
-        if (!this.spanDisplays) {
-            list.push(PROBLEM_SPAN_DISPLAYS);
-        }
-        return `Switch workspaces on active monitor can't work properly, because of the following issues:\n\n${list.join("\n")}`;
+        const problems = getConfigurationProblems(this.staticWorkspaces, this.spanDisplays)
+            .map(problem => PROBLEM_MESSAGES[problem] ?? problem);
+        return _("Per-Monitor Workspaces cannot work correctly:") + `\n\n${problems.join("\n")}`;
+    }
+    destroy() {
+        for (const handler of this.mutterSettingsHandlers)
+            this.mutterSettings.disconnect(handler);
+        this.mutterSettingsHandlers = [];
+        this.eventuallyDestroyWarningMenu();
     }
     toString() {
         return `
                 automaticSwitchingIsEnabled: ${this.automaticSwitchingIsEnabled()} 
-                appActivateHasRightImplementation: ${this.appActivateHasRightImplementation} 
-                activateWindowHasRightImplementation: ${this.activateWindowHasRightImplementation} 
                 staticWorkspaces: ${this.staticWorkspaces}
                 spanDisplays: ${this.spanDisplays}
                 `;
@@ -262,21 +284,19 @@ export default class SwitchWorkspacesExtension extends Extension {
         if (this.state !== null) {
             return;
         }
+        const settings = this.getSettings();
         let configurationService = new ConfigurationService();
-        configurationService.conditionallyEnableAutomaticSwitching();
-        configurationService.eventuallyShowWarningMenu();
-        let workspaceService = new WorkSpacesService(configurationService);
-        let controller = new Controller(workspaceService, this.getSettings());
+        configurationService.refresh();
+        let workspaceService = new WorkSpacesService(configurationService, settings);
+        let controller = new Controller(workspaceService, settings);
         let workSpaceChangedListener = global.workspace_manager.connect("active-workspace-changed", () => {
-            configurationService.conditionallyEnableAutomaticSwitching();
-            configurationService.eventuallyShowWarningMenu();
+            configurationService.refresh();
             workspaceService.switchToPreviouslyActiveWorkspaceOnInactiveMonitors();
         });
         this.addKeybinding(controller);
-        configurationService.conditionallyEnableAutomaticSwitching();
         let workspaceAnimationPatch = patchWorkspaceAnimation(
             WorkspaceAnimation.WorkspaceAnimationController,
-            () => global.display.get_current_monitor()
+            () => workspaceService.getActiveMonitorIndex()
         );
         this.state = {
             controller,
@@ -297,7 +317,7 @@ export default class SwitchWorkspacesExtension extends Extension {
             WorkspaceAnimation.WorkspaceAnimationController,
             this.state.workspaceAnimationPatch
         );
-        this.state.configurationService.eventuallyDestroyWarningMenu();
+        this.state.configurationService.destroy();
         this.state = null;
         maybeLog("disabled");
     }

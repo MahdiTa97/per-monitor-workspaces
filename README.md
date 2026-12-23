@@ -19,7 +19,16 @@ It is based on [Switch workspaces on active monitor](https://github.com/micheled
 - `Ctrl+Alt+q` — previous workspace on the active monitor
 - `Ctrl+Alt+a` — next workspace on the active monitor
 
-The active monitor is the monitor under the mouse pointer.
+The shortcuts can be changed in the extension preferences (`gnome-extensions prefs per-monitor-workspaces@taala`). There you can also choose whether the active monitor is the one under the pointer or the one with the focused window, and whether workspace switching wraps around at the first and last workspace.
+
+## Building and testing
+
+```sh
+make test
+make pack
+```
+
+`make pack` compiles the settings schema, runs the tests, and creates `build/per-monitor-workspaces@taala.zip` for upload to extensions.gnome.org.
 
 ## Installation
 
