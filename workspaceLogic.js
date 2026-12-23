@@ -28,3 +28,18 @@ export function getConfigurationProblems(staticWorkspaces, spanDisplays) {
         problems.push(CONFIG_PROBLEM_SPAN_DISPLAYS);
     return problems;
 }
+
+export function shouldShiftInactiveWindowsOnWorkspaceChange(overviewActive) {
+    return !overviewActive;
+}
+
+export function resolveWorkspaceChangeActiveMonitor(defaultActiveMonitor, movedWindowMonitors) {
+    if (!Array.isArray(movedWindowMonitors) || movedWindowMonitors.length === 0)
+        return defaultActiveMonitor;
+
+    const uniqueMonitors = [...new Set(movedWindowMonitors)];
+    if (uniqueMonitors.length === 1)
+        return uniqueMonitors[0];
+
+    return null;
+}

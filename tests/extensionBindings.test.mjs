@@ -45,10 +45,11 @@ check(
     'overview visibility is detected'
 );
 check(
-    source.includes('if (overviewIsActive()) {\n            this.activeWorkspaceIndex = nextWorkspace;') &&
+    source.includes('shouldShiftInactiveWindowsOnWorkspaceChange(overviewActive)') &&
+    source.includes('resolveWorkspaceChangeActiveMonitor(defaultActiveMonitorIndex, movedWindowMonitors)') &&
     source.indexOf('workspace changed in overview, leaving all windows untouched') <
         source.indexOf('this.moveToDirection(it, shift)'),
-    'workspace changes in overview update tracking without moving windows'
+    'overview switches update tracking without moving windows'
 );
 check(
     source.includes('if (overviewIsActive()) {\n            maybeLog("overview is active, not switching any workspace");'),
@@ -57,6 +58,40 @@ check(
 check(
     source.includes('let modeType = Shell.ActionMode.NORMAL;'),
     'extension shortcuts are only active outside overview'
+);
+check(
+    source.includes('global.display.connect("window-created"') &&
+    source.includes('window.connect("workspace-changed"') &&
+    source.includes('window.connect("unmanaged"'),
+    'existing and newly created windows are tracked for workspace changes'
+);
+check(
+    source.includes('if (this.suppressWindowMoveTracking)\n            return;') &&
+    source.includes('this.pendingWindowMoveMonitors.add(monitor);') &&
+    source.includes('this.pendingWindowMoveMonitors.clear();') &&
+    source.includes('GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE'),
+    'external window moves are recorded with their monitor for the current event loop turn'
+);
+check(
+    source.includes('const movedWindowMonitors = this.consumePendingWindowMoveMonitors();') &&
+    source.includes('this.pendingWindowMoveMonitors.clear();'),
+    'moved-window monitors are consumed for each active workspace change'
+);
+check(
+    source.includes('if (movedWindowMonitors.length > 0)\n            this.setAnimationActiveMonitorOverride(activeMonitorIndex);') &&
+    source.includes('() => workspaceService.getAnimationActiveMonitor()'),
+    'moved windows keep their own monitor active for compensation and animations'
+);
+check(
+    source.includes('this.suppressWindowMoveTracking = true;\n        try {\n            windowWrapper.moveToWorkSpace(nextWorkspace);\n        }\n        finally {\n            this.suppressWindowMoveTracking = false;\n        }'),
+    'extension-driven window moves do not mark an external window move'
+);
+check(
+    source.includes('this.state.workspaceService.destroy();') &&
+    source.includes('global.display.disconnect(this.windowCreatedHandler);') &&
+    source.includes('window.disconnect(handlers.workspaceHandler);') &&
+    source.includes('this.clearAnimationActiveMonitorOverride();'),
+    'window tracking and animation overrides are cleaned up when disabled'
 );
 
 if (failures > 0) {

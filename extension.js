@@ -1,5 +1,6 @@
 import Clutter from "gi://Clutter";
 import Gio from "gi://Gio";
+import GLib from "gi://GLib";
 import Shell from "gi://Shell";
 import St from "gi://St";
 import Meta from "gi://Meta";
@@ -15,6 +16,8 @@ import {
     getConfigurationProblems,
     getNextWorkspaceIndex,
     resolveActiveMonitor,
+    resolveWorkspaceChangeActiveMonitor,
+    shouldShiftInactiveWindowsOnWorkspaceChange,
 } from "./workspaceLogic.js";
 import { gettext as _ } from "gettext";
 const HOTKEY_NEXT = "switch-to-next-workspace-on-active-monitor";
@@ -78,8 +81,105 @@ class WorkSpacesService {
     constructor(_configurationService, settings) {
         this.configurationService = _configurationService;
         this.settings = settings;
+        this.windowWorkspaceHandlers = new Map();
+        this.windowCreatedHandler = 0;
+        this.pendingWindowMoveMonitors = new Set();
+        this.pendingWindowMoveClearId = 0;
+        this.suppressWindowMoveTracking = false;
+        this.animationActiveMonitorOverride = null;
+        this.animationOverrideClearId = 0;
+        this.trackAllWindows();
         this.initNWorkspaces();
         this.activeWorkspaceIndex = this.getActiveWorkspaceIndex();
+    }
+    trackAllWindows() {
+        this.windowCreatedHandler = global.display.connect("window-created", (_display, window) => {
+            this.trackWindow(window);
+        });
+        for (const actor of global.get_window_actors()) {
+            const window = actor.get_meta_window();
+            if (window)
+                this.trackWindow(window);
+        }
+    }
+    trackWindow(window) {
+        if (!window || this.windowWorkspaceHandlers.has(window))
+            return;
+        const workspaceHandler = window.connect("workspace-changed", () => {
+            this.onWindowWorkspaceChanged(window);
+        });
+        const unmanagedHandler = window.connect("unmanaged", () => {
+            this.untrackWindow(window, false);
+        });
+        this.windowWorkspaceHandlers.set(window, { workspaceHandler, unmanagedHandler });
+    }
+    untrackWindow(window, disconnectUnmanaged = true) {
+        const handlers = this.windowWorkspaceHandlers.get(window);
+        if (handlers === undefined)
+            return;
+        this.windowWorkspaceHandlers.delete(window);
+        window.disconnect(handlers.workspaceHandler);
+        if (disconnectUnmanaged)
+            window.disconnect(handlers.unmanagedHandler);
+    }
+    onWindowWorkspaceChanged(window) {
+        if (this.suppressWindowMoveTracking)
+            return;
+        if (window.get_workspace() === null)
+            return;
+        const monitor = window.get_monitor();
+        if (Number.isInteger(monitor) && monitor >= 0)
+            this.pendingWindowMoveMonitors.add(monitor);
+        if (this.pendingWindowMoveClearId !== 0)
+            return;
+        this.pendingWindowMoveClearId = GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
+            this.pendingWindowMoveClearId = 0;
+            this.pendingWindowMoveMonitors.clear();
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+    consumePendingWindowMoveMonitors() {
+        const monitors = Array.from(this.pendingWindowMoveMonitors);
+        this.pendingWindowMoveMonitors.clear();
+        if (this.pendingWindowMoveClearId !== 0) {
+            GLib.source_remove(this.pendingWindowMoveClearId);
+            this.pendingWindowMoveClearId = 0;
+        }
+        return monitors;
+    }
+    setAnimationActiveMonitorOverride(monitor) {
+        this.animationActiveMonitorOverride = monitor;
+        if (this.animationOverrideClearId !== 0)
+            return;
+        this.animationOverrideClearId = GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
+            this.animationOverrideClearId = 0;
+            this.animationActiveMonitorOverride = null;
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+    clearAnimationActiveMonitorOverride() {
+        this.animationActiveMonitorOverride = null;
+        if (this.animationOverrideClearId !== 0) {
+            GLib.source_remove(this.animationOverrideClearId);
+            this.animationOverrideClearId = 0;
+        }
+    }
+    getAnimationActiveMonitor() {
+        return this.animationActiveMonitorOverride ?? this.getActiveMonitorIndex();
+    }
+    destroy() {
+        if (this.windowCreatedHandler !== 0) {
+            global.display.disconnect(this.windowCreatedHandler);
+            this.windowCreatedHandler = 0;
+        }
+        this.consumePendingWindowMoveMonitors();
+        this.clearAnimationActiveMonitorOverride();
+        for (const window of Array.from(this.windowWorkspaceHandlers.keys()))
+            this.untrackWindow(window);
+        this.pendingWindowMoveMonitors = null;
+        this.windowWorkspaceHandlers = null;
+        this.configurationService = null;
+        this.settings = null;
     }
     switchToPreviouslyActiveWorkspaceOnInactiveMonitors() {
         if (!this.configurationService.automaticSwitchingIsEnabled()) {
@@ -88,15 +188,27 @@ class WorkSpacesService {
         }
         this.initNWorkspaces();
         const nextWorkspace = this.getActiveWorkspaceIndex();
-        if (overviewIsActive()) {
+        const movedWindowMonitors = this.consumePendingWindowMoveMonitors();
+        const overviewActive = overviewIsActive();
+        if (!shouldShiftInactiveWindowsOnWorkspaceChange(overviewActive)) {
+            this.clearAnimationActiveMonitorOverride();
             this.activeWorkspaceIndex = nextWorkspace;
             maybeLog("workspace changed in overview, leaving all windows untouched");
             return;
         }
+        const defaultActiveMonitorIndex = this.getActiveMonitorIndex();
+        const activeMonitorIndex = resolveWorkspaceChangeActiveMonitor(defaultActiveMonitorIndex, movedWindowMonitors);
+        if (activeMonitorIndex === null) {
+            this.clearAnimationActiveMonitorOverride();
+            this.activeWorkspaceIndex = nextWorkspace;
+            maybeLog("multiple windows on different monitors moved, leaving all windows untouched");
+            return;
+        }
+        if (movedWindowMonitors.length > 0)
+            this.setAnimationActiveMonitorOverride(activeMonitorIndex);
         const direction = nextWorkspace > this.activeWorkspaceIndex ? Direction.NEXT : Direction.PREVIOUS;
         const diff = nextWorkspace > this.activeWorkspaceIndex ? nextWorkspace - this.activeWorkspaceIndex : this.activeWorkspaceIndex - nextWorkspace;
         const shift = direction * diff;
-        const activeMonitorIndex = this.getActiveMonitorIndex();
         this.activeWorkspaceIndex = nextWorkspace;
         maybeLog(` workspaceChanged
             direction: ${direction}
@@ -162,7 +274,13 @@ class WorkSpacesService {
             return;
         }
         maybeLog(`window: ${windowWrapper.getTitle()} will be moved to workspace ${nextWorkspace}`);
-        windowWrapper.moveToWorkSpace(nextWorkspace);
+        this.suppressWindowMoveTracking = true;
+        try {
+            windowWrapper.moveToWorkSpace(nextWorkspace);
+        }
+        finally {
+            this.suppressWindowMoveTracking = false;
+        }
     }
     getActiveWorkspaceIndex() {
         return global.workspace_manager.get_active_workspace_index();
@@ -310,7 +428,7 @@ export default class SwitchWorkspacesExtension extends Extension {
         this.addKeybinding(controller);
         let workspaceAnimationPatch = patchWorkspaceAnimation(
             WorkspaceAnimation.WorkspaceAnimationController,
-            () => workspaceService.getActiveMonitorIndex()
+            () => workspaceService.getAnimationActiveMonitor()
         );
         this.state = {
             controller,
@@ -331,6 +449,7 @@ export default class SwitchWorkspacesExtension extends Extension {
             WorkspaceAnimation.WorkspaceAnimationController,
             this.state.workspaceAnimationPatch
         );
+        this.state.workspaceService.destroy();
         this.state.configurationService.destroy();
         this.state = null;
         maybeLog("disabled");

@@ -23,6 +23,8 @@ The shortcuts can be changed in the extension preferences (`gnome-extensions pre
 
 Switching workspaces in the GNOME Overview (`Super`), including with GNOME's built-in `Ctrl+Alt+Arrow` shortcuts while the Overview is open, does not move any windows. Use the extension shortcuts outside the Overview for per-monitor workspace switching.
 
+Moving a single window with GNOME's built-in `Ctrl+Shift+Alt+Arrow` (or `Super+Shift+Page_Up/Page_Down`) shortcuts moves only that window. Other windows on the same monitor keep their workspaces, and other monitors keep showing their current content—even when the pointer is on a different monitor or the active-monitor mode is set to focused window.
+
 ## Building and testing
 
 ```sh

@@ -4,6 +4,8 @@ import {
     getConfigurationProblems,
     getNextWorkspaceIndex,
     resolveActiveMonitor,
+    resolveWorkspaceChangeActiveMonitor,
+    shouldShiftInactiveWindowsOnWorkspaceChange,
 } from '../workspaceLogic.js';
 
 let failures = 0;
@@ -52,6 +54,36 @@ check(
         CONFIG_PROBLEM_SPAN_DISPLAYS,
     ]),
     'both configuration problems are reported'
+);
+
+check(
+    shouldShiftInactiveWindowsOnWorkspaceChange(false),
+    'inactive windows follow a global workspace switch outside overview'
+);
+check(
+    !shouldShiftInactiveWindowsOnWorkspaceChange(true),
+    'no windows are shifted during an overview workspace switch'
+);
+
+check(
+    resolveWorkspaceChangeActiveMonitor(0, []) === 0,
+    'plain workspace switch uses the configured active monitor'
+);
+check(
+    resolveWorkspaceChangeActiveMonitor(0, [1]) === 1,
+    'moving a window on another monitor uses the moved window monitor'
+);
+check(
+    resolveWorkspaceChangeActiveMonitor(1, [1]) === 1,
+    'moving a window on the current monitor keeps that monitor active'
+);
+check(
+    resolveWorkspaceChangeActiveMonitor(0, [1, 1]) === 1,
+    'multiple moved windows on the same monitor use that monitor'
+);
+check(
+    resolveWorkspaceChangeActiveMonitor(0, [0, 1]) === null,
+    'multiple moved windows on different monitors disable automatic shifting'
 );
 
 if (failures > 0) {
