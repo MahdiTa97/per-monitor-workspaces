@@ -1,0 +1,14 @@
+{
+  "name": "Per-Monitor Workspaces",
+  "description": "Simulates switching workspaces on the active monitor only, with per-monitor workspace animations. Ctrl+Alt+q switches to the previous workspace and Ctrl+Alt+a switches to the next workspace on the monitor under the pointer.",
+  "uuid": "per-monitor-workspaces@taala",
+  "settings-schema": "org.gnome.shell.extensions.per-monitor-workspaces",
+  "shell-version": [
+    "45",
+    "46",
+    "47",
+    "48"
+  ],
+  "version": 1,
+  "original-authors": "darosmic@gmail.com"
+}

@@ -1,0 +1,14 @@
+<schemalist gettext-domain="gnome-shell-extensions">
+  <schema id="org.gnome.shell.extensions.per-monitor-workspaces" path="/org/gnome/shell/extensions/per-monitor-workspaces/">
+    <key name="switch-to-previous-workspace-on-active-monitor" type="as">
+      <default><![CDATA[['<Control><Alt>q']]]></default>
+      <summary>Switch to the previous workspace on the active monitor</summary>
+      <description>Key combination to switch to the previous workspace on the active monitor</description>
+    </key>
+    <key name="switch-to-next-workspace-on-active-monitor" type="as">
+      <default><![CDATA[['<Control><Alt>a']]]></default>
+      <summary>Switch to the next workspace on the active monitor</summary>
+      <description>Key combination to switch to the next workspace on the active monitor</description>
+    </key>
+  </schema>
+</schemalist>
