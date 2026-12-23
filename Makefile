@@ -20,8 +20,8 @@ pack: schema test
 	rm -f $(ZIP)
 	zip -j $(ZIP) extension.js prefs.js workspaceLogic.js perMonitorWorkspaceAnimation.js metadata.json LICENSE README.md
 	mkdir -p $(BUILD_DIR)/schemas
-	cp schemas/$(SCHEMA).gschema.xml schemas/gschemas.compiled $(BUILD_DIR)/schemas/
-	(cd $(BUILD_DIR) && zip $(UUID).zip schemas/$(SCHEMA).gschema.xml schemas/gschemas.compiled)
+	cp schemas/$(SCHEMA).gschema.xml $(BUILD_DIR)/schemas/
+	(cd $(BUILD_DIR) && zip $(UUID).zip schemas/$(SCHEMA).gschema.xml)
 
 clean:
 	rm -rf $(BUILD_DIR)
