@@ -277,6 +277,7 @@ class ConfigurationService {
             this.mutterSettings.disconnect(handler);
         this.mutterSettingsHandlers = [];
         this.eventuallyDestroyWarningMenu();
+        this.mutterSettings = null;
     }
     toString() {
         return `
